@@ -69,6 +69,18 @@ class Data_Item():
 
     
     
+# Half-width of the region marked around each fetal beat: 5 samples = 25 ms at 200 Hz.
+QRS_HALF_WIDTH = 5
+
+
+def make_qrs_mask(peaks, window_size, half_width=QRS_HALF_WIDTH):
+    """(1, window_size) float mask that is 1 within ``half_width`` samples of a beat."""
+    mask = np.zeros((1, window_size), dtype=np.float32)
+    for peak in peaks:
+        mask[0, max(int(peak) - half_width, 0):int(peak) + half_width + 1] = 1.0
+    return mask
+
+
 class FECGDataset(Dataset):
     def __init__(self, data_item, train=True):
         super(FECGDataset, self).__init__()
@@ -158,6 +170,9 @@ class FECGDataset(Dataset):
                 torch.from_numpy(np.asarray(FECG_signal, dtype=np.float32)),
                 torch.from_numpy(np.asarray(MECG_signal, dtype=np.float32)),
                 torch.from_numpy(np.asarray(BIAS_signal, dtype=np.float32)),
+                # Beats of window ``index``: ``fqrs`` may have moved to a neighbour above,
+                # while AECG_signal and FECG_signal still come from ``index``.
+                torch.from_numpy(make_qrs_mask(self.fqrs_rpeaks[index], FECG_signal.shape[-1])),
             )
         else:
             xx = self.X_test[index,:,:]

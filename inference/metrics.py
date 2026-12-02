@@ -8,9 +8,21 @@ import numpy as np
 from scipy.signal import butter, filtfilt, find_peaks
 
 
-def detect_fetal_r_peaks(signal_data, fs, min_bpm=100, max_bpm=240):
+def detect_fetal_r_peaks(signal_data, fs, min_bpm=100, max_bpm=255,
+                         min_distance_ms=None, rel_prominence=0.5):
     """
-    Detect fetal R-peaks using an adaptive prominence threshold on bandpass-filtered signal.
+    Detect fetal R-peaks on the bandpass-filtered signal.
+
+    A peak's prominence must reach the larger of 0.7 * MAD and
+    ``rel_prominence`` times the 99th percentile of the filtered signal. The MAD
+    term alone collapses towards zero in quiet stretches (e.g. the long gaps in
+    bradycardia), which let small ripples count as beats.
+
+    The refractory period defaults to 60 / ``max_bpm`` (235 ms at 255 bpm), just
+    under the 240 ms beat-gap floor of the synthetic database.
+
+    Both thresholds were chosen on the ground-truth fetal channel (see
+    tools/oracle_arr_qrs.py), not on model outputs.
     """
     # Use narrower bandpass tuned for fetal complexes
     nyq = 0.5 * fs
@@ -18,14 +30,15 @@ def detect_fetal_r_peaks(signal_data, fs, min_bpm=100, max_bpm=240):
     high = min(40.0 / nyq, 0.99)
     b, a = butter(3, [low, high], btype='band')
     filtered = filtfilt(b, a, signal_data)
-    
-    # Adaptive prominence based on Median Absolute Deviation (MAD)
+
     mad = np.median(np.abs(filtered - np.median(filtered)))
-    prominence = 0.7 * mad
-    
-    # Physical constraints for fetal heartbeats
-    min_distance = int(60.0 / max_bpm * fs)
-    
+    prominence = max(0.7 * mad, rel_prominence * np.percentile(filtered, 99))
+
+    if min_distance_ms is None:
+        min_distance = int(60.0 / max_bpm * fs)
+    else:
+        min_distance = max(1, int(min_distance_ms / 1000.0 * fs))
+
     peaks, _ = find_peaks(filtered, height=None, distance=min_distance, prominence=prominence)
     return peaks
 
@@ -127,7 +140,7 @@ def calculate_peak_detection_metrics(detected_peaks, true_peaks, tolerance_ms=50
     }
 
 
-def calculate_bpm(signal_data, fs, min_bpm=100, max_bpm=220):
+def calculate_bpm(signal_data, fs, min_bpm=100, max_bpm=255):
     """
     Detect R-peaks and calculate Beats Per Minute (BPM).
 

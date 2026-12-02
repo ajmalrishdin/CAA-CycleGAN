@@ -67,10 +67,8 @@ def evaluate(folder, records, tolerance_ms, min_bpm, max_bpm, min_distance_ms):
         gt = np.asarray(gt, dtype=int)
         gt = gt[(gt >= 0) & (gt < len(direct))]
 
-        if min_distance_ms is None:
-            peaks = detect_fetal_r_peaks(direct, fs, min_bpm=min_bpm, max_bpm=max_bpm)
-        else:
-            peaks = _detect_with_min_distance(direct, fs, min_distance_ms)
+        peaks = detect_fetal_r_peaks(direct, fs, min_bpm=min_bpm, max_bpm=max_bpm,
+                                     min_distance_ms=min_distance_ms)
 
         m = calculate_peak_detection_metrics(peaks, gt, tolerance_ms=tolerance_ms, fs=fs)
 
@@ -102,19 +100,6 @@ def evaluate(folder, records, tolerance_ms, min_bpm, max_bpm, min_distance_ms):
         )
 
     return pd.DataFrame(rows)
-
-
-def _detect_with_min_distance(signal_data, fs, min_distance_ms):
-    """Same detector as `detect_fetal_r_peaks` but with an explicit refractory period."""
-    from scipy.signal import butter, filtfilt, find_peaks
-
-    nyq = 0.5 * fs
-    b, a = butter(3, [max(5.0 / nyq, 0.01), min(40.0 / nyq, 0.99)], btype='band')
-    filtered = filtfilt(b, a, signal_data)
-    mad = np.median(np.abs(filtered - np.median(filtered)))
-    distance = max(1, int(min_distance_ms / 1000.0 * fs))
-    peaks, _ = find_peaks(filtered, distance=distance, prominence=0.7 * mad)
-    return peaks
 
 
 def _median_rr_ms(peaks, fs):
@@ -152,7 +137,7 @@ def main():
     p.add_argument('--kind', choices=['all', 'arr', 'healthy'], default='all')
     p.add_argument('--tolerance-ms', type=float, default=50.0)
     p.add_argument('--min-bpm', type=float, default=100.0)
-    p.add_argument('--max-bpm', type=float, default=240.0)
+    p.add_argument('--max-bpm', type=float, default=255.0)
     p.add_argument('--min-distance-ms', type=float, default=None,
                    help='Override the refractory period (default: 60000/max_bpm ms).')
     p.add_argument('--csv', default=None, help='Optional path for the per-record CSV.')

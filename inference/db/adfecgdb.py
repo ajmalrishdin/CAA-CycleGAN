@@ -21,17 +21,14 @@ def list_adfecgdb_records(folder=None):
     return sorted([f for f in os.listdir(folder) if f.endswith('.edf') and '_ARR_' not in f]), folder
 
 
-def load_adfecgdb_record(record_name, folder=None):
-    if folder is None:
-        _, folder = list_adfecgdb_records()
-    fpath = os.path.join(folder, record_name)
+def read_fqrs(fpath, n_samples):
+    """
+    Fetal QRS sample indices for the record at ``fpath`` (the .edf path), or None.
 
-    f = pyedflib.EdfReader(fpath)
-    fs = int(f.getSampleFrequency(0))
-    direct_fecg = f.readSignal(0)
-    abd = np.array([f.readSignal(i) for i in range(1, f.signals_in_file)])
-    f.close()
-
+    Handles both the PhysioNet annotations and the project's synthetic-database
+    .qrs files, which wfdb reads without error but as implausibly large indices.
+    ``n_samples`` is the record length, used to spot those misreads.
+    """
     # ADFECGDB PhysioNet annotations are stored as "<record>.edf.qrs"
     # (e.g. r01.edf.qrs). Some synthetic ARR records also ship a stem-based
     # file (r01_ARR_1.qrs). Try both naming conventions before giving up.
@@ -112,7 +109,7 @@ def load_adfecgdb_record(record_name, folder=None):
         return np.asarray(samples, dtype=int)
 
     # If fqrs is missing or looks invalid, try parsing a local .qrs file.
-    max_reasonable = len(direct_fecg) * 10
+    max_reasonable = n_samples * 10
     needs_fallback = fqrs is None or (len(fqrs) > 0 and np.max(fqrs) > max_reasonable)
     if needs_fallback:
         for qrs_path in qrs_file_candidates:
@@ -125,6 +122,22 @@ def load_adfecgdb_record(record_name, folder=None):
                     break
             except Exception:
                 continue
+
+    return fqrs
+
+
+def load_adfecgdb_record(record_name, folder=None):
+    if folder is None:
+        _, folder = list_adfecgdb_records()
+    fpath = os.path.join(folder, record_name)
+
+    f = pyedflib.EdfReader(fpath)
+    fs = int(f.getSampleFrequency(0))
+    direct_fecg = f.readSignal(0)
+    abd = np.array([f.readSignal(i) for i in range(1, f.signals_in_file)])
+    f.close()
+
+    fqrs = read_fqrs(fpath, len(direct_fecg))
 
     return {
         'abdominal': _standardise(_bandpass(abd, fs)),

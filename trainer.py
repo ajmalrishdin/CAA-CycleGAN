@@ -43,14 +43,26 @@ class logcosh(nn.Module):
         super().__init__()
         self._log2 = math.log(2.0)
         
-    def forward(self, true, pred):
+    def forward(self, true, pred, weight=None):
         # Numerically stable log-cosh:
         # log(cosh(x)) = |x| + softplus(-2|x|) - log(2)
         # This avoids overflow in cosh(x) for large |x|.
         x = pred - true
         ax = torch.abs(x)
         loss = ax + F.softplus(-2.0 * ax) - self._log2
+        if weight is not None:
+            loss = loss * weight
         return torch.sum(loss)
+
+
+def qrs_loss_weight(qrs_mask, qrs_weight):
+    """Per-sample weights: ``qrs_weight`` near a beat, 1 elsewhere, mean 1 over the batch.
+
+    Normalising to mean 1 moves emphasis onto the beats without changing how large
+    the supervised loss is next to the adversarial and cycle terms.
+    """
+    weight = 1.0 + (qrs_weight - 1.0) * qrs_mask
+    return weight / weight.mean()
 
 
 
@@ -100,6 +112,7 @@ class Trainer(object):
         self.parallel = config.parallel
 
         self.lambda_gp = config.lambda_gp
+        self.qrs_weight = config.qrs_weight
         self.total_step = config.total_step
         self.d_iters = config.d_iters
         self.batch_size = config.batch_size
@@ -248,7 +261,7 @@ class Trainer(object):
         for step in range(start, self.total_step):
             last_step = step
             tbar = tqdm(self.data_loader, desc='epoch'+str(step))
-            for AECG_signals, FECG_signals, MECG_signals,BIAS_signals in tbar: 
+            for AECG_signals, FECG_signals, MECG_signals,BIAS_signals, QRS_mask in tbar: 
                 # print(AECG_signals.shape)
                 # MECG_signals =  AECG_signals - FECG_signals   
                 # BIAS_signals = tensor2var(torch.randn(AECG_signals.size(0), AECG_signals.size(1), AECG_signals.size(2))*torch.max(AECG_signals)*0.1).expand_as(AECG_signals)
@@ -273,6 +286,7 @@ class Trainer(object):
                 FECG_signals = FECG_signals.to(device, dtype=torch.float32)
                 MECG_signals = MECG_signals.to(device, dtype=torch.float32)
                 BIAS_signals = BIAS_signals.to(device, dtype=torch.float32)
+                QRS_mask = QRS_mask.to(device, dtype=torch.float32)
                 # plt.plot(AECG_signals[0].t().cpu().numpy(),'r')    
                 # plt.show()
                 # plt.plot(FECG_signals[0].t().cpu().numpy(),'g')
@@ -338,9 +352,11 @@ class Trainer(object):
                 
                 
                 #AECG to FECG
-                #1 generator loss
+                #1 supervised loss (paired AECG/FECG windows), emphasised around fetal beats
                 same_FECG_signals = self.G_AECG2FECG(AECG_signals)
-                loss_generator_FECG = self.loss_generator(same_FECG_signals,FECG_signals.float())*4               
+                loss_generator_FECG = self.loss_generator(
+                    same_FECG_signals, FECG_signals.float(),
+                    weight=qrs_loss_weight(QRS_mask, self.qrs_weight))*4               
                 same_AECG_signals = self.G_FECG2AECG(FECG_signals)   
                 loss_generator_AECG = self.loss_generator(same_AECG_signals,AECG_signals.float())*4
                 

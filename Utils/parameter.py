@@ -18,6 +18,9 @@ def get_parameters():
     parser.add_argument('--g_conv_dim', type=int, default=64)
     parser.add_argument('--d_conv_dim', type=int, default=64)
     parser.add_argument('--lambda_gp', type=float, default=10)
+    parser.add_argument('--qrs_weight', type=float, default=5.0,
+                        help='Weight of samples near annotated fetal beats, relative to other samples, '
+                             'in the supervised AECG->FECG loss (1 = uniform, the pre-V3 behaviour)')
     parser.add_argument('--version', type=str, default='sagan_1')
 
     # Training setting

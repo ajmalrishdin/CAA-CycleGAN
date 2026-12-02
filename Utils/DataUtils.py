@@ -10,6 +10,8 @@ import padasip as pa
 import wfdb
 from Utils.utils import denorm
 
+from inference.db.adfecgdb import read_fqrs
+
 
 
 
@@ -79,8 +81,10 @@ class DataUtils:
         
         
 
-        signal_annotation = wfdb.rdann(file_name, "qrs", sampfrom=start_sample, sampto=end_sample)
-        fqrs_rpeaks = signal_annotation.sample
+        # Not wfdb.rdann directly: it silently misreads the synthetic ARR .qrs files.
+        fqrs_rpeaks = read_fqrs(file_name, signal_len)
+        if fqrs_rpeaks is None:
+            raise ValueError(f"No fetal QRS annotations found for {file_name}")
         fqrs_rpeaks = fqrs_rpeaks[(fqrs_rpeaks >= start_sample) & (fqrs_rpeaks < end_sample)]
         fqrs_rpeaks = np.asarray(np.floor_divide(fqrs_rpeaks - start_sample, 5), 'int64')
         
